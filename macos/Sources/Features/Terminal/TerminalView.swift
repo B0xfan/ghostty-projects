@@ -79,6 +79,10 @@ struct TerminalView<ViewModel: TerminalViewModel>: View {
                         DebugBuildWarningView()
                     }
 
+                    // Ghostty Projects: projects list left, project info right.
+                    HStack(spacing: 0) {
+                    GPSidebar(ghostty: ghostty, currentPath: GPProjectsModel.shared.project(for: surfacePwd)?.path)
+                    Divider()
                     TerminalSplitTreeView(
                         tree: viewModel.surfaceTree,
                         action: { delegate?.performSplitAction($0) })
@@ -103,6 +107,9 @@ struct TerminalView<ViewModel: TerminalViewModel>: View {
                         }
                         .frame(idealWidth: lastFocusedSurface?.value?.initialSize?.width,
                                idealHeight: lastFocusedSurface?.value?.initialSize?.height)
+                    Divider()
+                    GPInfoPanel(ghostty: ghostty, pwd: surfacePwd)
+                    }
                 }
                 // Ignore safe area to extend up in to the titlebar region if we have the "hidden" titlebar style
                 .ignoresSafeArea(.container, edges: ghostty.config.macosTitlebarStyle == .hidden ? .top : [])

@@ -1,0 +1,53 @@
+import Foundation
+
+// Cloud self-check for ProjectsLogic.swift: swiftc ../Sources/Features/Projects/ProjectsLogic.swift main.swift
+// Uses only a throwaway temp folder; never John's real ~/.claude.
+var failures = 0
+func check(_ ok: Bool, _ what: String) { if !ok { failures += 1; print("FAIL: \(what)") } else { print("ok: \(what)") } }
+
+check(GPLogic.slug("/Users/j/Projects/Clients/Essential Drips") == "-Users-j-Projects-Clients-Essential-Drips", "slug")
+let ps = [GPProject(name: "Projects", path: "/p", group: "X"), GPProject(name: "A4", path: "/p/A4", group: "NOTES")]
+check(GPLogic.project(for: "/p/A4/03 WiP", in: ps)?.name == "A4", "longest folder wins")
+check(GPLogic.project(for: "/p/A4x", in: ps)?.name == "Projects", "no partial folder-name match")
+check(GPLogic.project(for: nil, in: ps) == nil, "no folder")
+check(GPLogic.status(title: "✅ Dateline", bell: false) == .needsYou, "done mark = needs you")
+check(GPLogic.status(title: "✨ Dateline", bell: false) == .open, "ready mark = open")
+check(GPLogic.status(title: "✳ Fix widget", bell: false) == .open, "idle = open")
+check(GPLogic.status(title: "◐ Fix widget", bell: false) == .working, "spinner = working")
+check(GPLogic.status(title: "zsh", bell: true) == .needsYou, "bell = needs you")
+check(GPLogic.status(title: "~/Projects", bell: false) == .open, "plain title = open")
+check(GPLogic.merge(.open, .working) == .working && GPLogic.merge(.needsYou, .working) == .needsYou, "merge")
+check(GPLogic.noteText("- [Dateline rules](x.md) — iPhone releases go to the App Store") == "iPhone releases go to the App Store", "memory hook")
+check(GPLogic.noteText("- [Only title](x.md)") == "Only title", "memory title")
+check(GPLogic.noteText("- **Bold** rule") == "Bold rule", "plain bullet")
+check(GPLogic.noteText("# Heading") == nil, "heading skipped")
+check(GPLogic.chatName("<command-name>/clear</command-name>") == nil, "system message skipped")
+check(GPLogic.chatName("Fix the widget\nmore") == "Fix the widget", "first line")
+
+let s = GPLogic.schedule(["Label": "com.john.morning-check", "WorkingDirectory": "/p/A4",
+                          "StartCalendarInterval": ["Hour": 5, "Minute": 0]], for: "/p/A4")
+check(s == GPSchedule(label: "morning check", when: "Daily 05:00"), "daily schedule")
+check(GPLogic.schedule(["Label": "x", "WorkingDirectory": "/p/A4x"], for: "/p/A4") == nil, "other folder's job skipped")
+check(GPLogic.schedule(["Label": "a.b", "ProgramArguments": ["/bin/sh", "/p/A4/run.sh"], "StartInterval": 1800], for: "/p/A4")?.when == "Every 30 min", "interval schedule")
+
+// Saved chat with one published page, in a throwaway folder.
+let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("gp-check-\(UUID().uuidString)")
+let chatDir = tmp.appendingPathComponent("projects/-p-A4")
+try! FileManager.default.createDirectory(at: chatDir, withIntermediateDirectories: true)
+let lines = [
+    #"{"type":"user","message":{"role":"user","content":"<local-command-caveat>x</local-command-caveat>"}}"#,
+    #"{"type":"user","message":{"role":"user","content":"Make the week ahead widget"}}"#,
+    #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Artifact","input":{"file_path":"/s/week-ahead-mockup.html"}}]}}"#,
+    #"{"type":"user","timestamp":"2026-11-28T10:00:00.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"Published https://claude.ai/code/artifact/abc-123 ok"}]}]}}"#,
+    #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Artifact","input":{"action":"read","url":"https://claude.ai/artifact/zzz"}}]}}"#,
+    #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"https://claude.ai/artifact/zzz"}]}}"#,
+]
+try! lines.joined(separator: "\n").write(to: chatDir.appendingPathComponent("sess-1.jsonl"), atomically: true, encoding: .utf8)
+let info = GPLogic.loadInfo(path: "/p/A4", claudeDir: tmp.path, launchAgents: tmp.appendingPathComponent("none").path)
+check(info.chats.map(\.name) == ["Make the week ahead widget"] && info.chats.first?.id == "sess-1", "chat name and id")
+check(info.artifacts.map(\.url) == ["https://claude.ai/code/artifact/abc-123"], "published page found, read skipped")
+check(info.artifacts.first?.name == "week ahead mockup", "page name from file")
+try? FileManager.default.removeItem(at: tmp)
+
+print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
+exit(failures == 0 ? 0 : 1)

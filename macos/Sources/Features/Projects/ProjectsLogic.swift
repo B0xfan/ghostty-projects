@@ -1,0 +1,297 @@
+import Foundation
+
+// Ghostty Projects: the parts that need no window (reading Claude's saved chats, notes,
+// schedules and the project list). Foundation only, so `macos/ProjectsCheck` can test it
+// in the cloud with plain swiftc.
+
+struct GPProject: Identifiable, Equatable, Codable {
+    var name: String
+    var path: String
+    var group: String
+    var id: String { path }
+}
+
+enum GPStatus: Equatable {
+    case working, needsYou, open, closed
+}
+
+struct GPArtifact: Identifiable, Equatable {
+    var name: String
+    var url: String
+    var date: Date
+    var id: String { url }
+}
+
+struct GPChat: Identifiable, Equatable {
+    var id: String          // session id, for `claude --resume`
+    var name: String
+    var date: Date
+}
+
+struct GPSchedule: Identifiable, Equatable {
+    var label: String
+    var when: String
+    var id: String { label }
+}
+
+struct GPProjectInfo: Equatable {
+    var notes: [String] = []
+    var notesCount = 0
+    var notesFile: String?
+    var artifacts: [GPArtifact] = []
+    var schedules: [GPSchedule] = []
+    var chats: [GPChat] = []
+}
+
+enum GPLogic {
+    static let groupOrder = ["MY APPS", "CLIENTS", "NOTES"]
+
+    static func expand(_ path: String) -> String { (path as NSString).expandingTildeInPath }
+
+    /// Claude Code's folder name for a project's saved chats: every non-ASCII-alphanumeric becomes "-".
+    static func slug(_ path: String) -> String {
+        String(path.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
+    }
+
+    /// The project a folder belongs to: the longest project path that contains it.
+    static func project(for pwd: String?, in projects: [GPProject]) -> GPProject? {
+        guard let pwd, !pwd.isEmpty else { return nil }
+        return projects
+            .filter { pwd == $0.path || pwd.hasPrefix($0.path + "/") }
+            .max { $0.path.count < $1.path.count }
+    }
+
+    /// Status from a tab's title. John's tab hook puts "✅ " on a tab when Claude finishes
+    /// (waiting on him) and "✨ " after a clear; Claude Code itself puts "✳ " when idle and a
+    /// moving symbol while it works.
+    static func status(title: String, bell: Bool) -> GPStatus {
+        if bell || title.hasPrefix("✅") { return .needsYou }
+        let chars = Array(title)
+        if chars.count > 2, chars[1] == " ", let s = chars[0].unicodeScalars.first,
+           !s.isASCII, !["✳", "✨", "✅"].contains(chars[0]) {
+            return .working
+        }
+        return .open
+    }
+
+    /// Strongest status wins when a project has several tabs.
+    static func merge(_ a: GPStatus, _ b: GPStatus) -> GPStatus {
+        let rank: [GPStatus: Int] = [.closed: 0, .open: 1, .working: 2, .needsYou: 3]
+        return rank[a]! >= rank[b]! ? a : b
+    }
+
+    // MARK: Project list file
+
+    static var configURL: URL {
+        URL(fileURLWithPath: expand("~/.config/ghostty-projects/projects.json"))
+    }
+
+    static let defaultProjects: [GPProject] = [
+        .init(name: "Dateline", path: "~/Projects/dateline", group: "MY APPS"),
+        .init(name: "Audrey Mail", path: "~/Projects/mac-email-app", group: "MY APPS"),
+        .init(name: "Top Shelf", path: "~/Projects/top-shelf", group: "MY APPS"),
+        .init(name: "Usage Shelf", path: "~/Projects/Claude-Usage-Tracker", group: "MY APPS"),
+        .init(name: "Charge Keeper", path: "~/Projects/charge-keeper", group: "MY APPS"),
+        .init(name: "Reading Vault", path: "~/Projects/reading-vault", group: "MY APPS"),
+        .init(name: "LifeWorld", path: "~/Projects/lifeworld-plugin", group: "MY APPS"),
+        .init(name: "OpenSEO", path: "~/Projects/open-seo", group: "MY APPS"),
+        .init(name: "Ghostty Projects", path: "~/Projects/ghostty-projects", group: "MY APPS"),
+        .init(name: "Essential Drips", path: "~/Projects/Clients/Essential Drips", group: "CLIENTS"),
+        .init(name: "Pipa Fria", path: "~/Projects/Clients/Pipa Fria", group: "CLIENTS"),
+        .init(name: "FLEX", path: "~/Projects/Clients/Flex Language Institute", group: "CLIENTS"),
+        .init(name: "Beach Shuttles", path: "~/Projects/Clients/Beach Shuttles", group: "CLIENTS"),
+        .init(name: "Pura Life", path: "~/Projects/Clients/Pura Life Private Car Rental", group: "CLIENTS"),
+        .init(name: "A4", path: "~/Projects/A4", group: "NOTES"),
+    ]
+
+    /// The saved list (paths may start with "~"), written with the defaults on first run.
+    static func loadProjects(from url: URL = configURL) -> [GPProject] {
+        if let data = try? Data(contentsOf: url),
+           let list = try? JSONDecoder().decode([GPProject].self, from: data) {
+            return list.map { var p = $0; p.path = expand(p.path); return p }
+        }
+        if !FileManager.default.fileExists(atPath: url.path) { saveProjects(defaultProjects, to: url) }
+        return defaultProjects.map { var p = $0; p.path = expand(p.path); return p }
+    }
+
+    static func saveProjects(_ list: [GPProject], to url: URL = configURL) {
+        let home = expand("~")
+        let tilde = list.map { p -> GPProject in
+            var p = p
+            if p.path.hasPrefix(home + "/") { p.path = "~" + p.path.dropFirst(home.count) }
+            return p
+        }
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? enc.encode(tilde) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+
+    // MARK: Project info
+
+    static func loadInfo(path: String, claudeDir: String = expand("~/.claude"),
+                         launchAgents: String = expand("~/Library/LaunchAgents")) -> GPProjectInfo {
+        var info = GPProjectInfo()
+        let chatDir = "\(claudeDir)/projects/\(slug(path))"
+        let notes = noteLines(memory: "\(chatDir)/memory/MEMORY.md", claudeMd: "\(path)/CLAUDE.md")
+        info.notes = Array(notes.lines.prefix(2))
+        info.notesCount = notes.lines.count
+        info.notesFile = notes.file
+        let files = chatFiles(in: chatDir)
+        info.chats = files.prefix(8).compactMap { chat(from: $0.url, date: $0.date) }
+        var seen = Set<String>()
+        info.artifacts = files.prefix(30).flatMap { artifacts(in: $0.url) }
+            .sorted { $0.date > $1.date }
+            .filter { seen.insert($0.url).inserted }
+        info.schedules = schedules(for: path, in: launchAgents)
+        return info
+    }
+
+    /// Lines Claude reads for the project: the memory index (one fact per line), else CLAUDE.md bullets.
+    /// `file` is what "Open" shows: the project's CLAUDE.md when there is one.
+    static func noteLines(memory: String, claudeMd: String) -> (lines: [String], file: String?) {
+        let fm = FileManager.default
+        let file = fm.fileExists(atPath: claudeMd) ? claudeMd : (fm.fileExists(atPath: memory) ? memory : nil)
+        for src in [memory, claudeMd] {
+            guard let text = try? String(contentsOfFile: src, encoding: .utf8) else { continue }
+            let lines = text.split(separator: "\n").compactMap { noteText(String($0)) }
+            if !lines.isEmpty { return (lines, file) }
+        }
+        return ([], file)
+    }
+
+    /// "- [Title](file.md) — hook" -> "hook" (or "Title"); "- plain rule" -> "plain rule".
+    static func noteText(_ line: String) -> String? {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard t.hasPrefix("- ") else { return nil }
+        var body = String(t.dropFirst(2))
+        if body.hasPrefix("["), let close = body.range(of: "]("), let end = body.range(of: ")", range: close.upperBound..<body.endIndex) {
+            let title = String(body[body.index(after: body.startIndex)..<close.lowerBound])
+            let rest = body[end.upperBound...].trimmingCharacters(in: .whitespaces)
+            let hook = rest.drop { "—-–: ".contains($0) }
+            body = hook.isEmpty ? title : String(hook)
+        }
+        body = body.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
+        return body.isEmpty ? nil : body
+    }
+
+    static func chatFiles(in dir: String) -> [(url: URL, date: Date)] {
+        let url = URL(fileURLWithPath: dir)
+        let items = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        return items.filter { $0.pathExtension == "jsonl" }
+            .map { ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }
+            .sorted { $0.1 > $1.1 }
+    }
+
+    /// A saved chat, named after the first thing John typed in it (chats save no title).
+    static func chat(from url: URL, date: Date) -> GPChat? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        let data = handle.readData(ofLength: 512 * 1024)
+        for line in data.split(separator: UInt8(ascii: "\n")) {
+            guard let obj = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                  obj["type"] as? String == "user", obj["isMeta"] as? Bool != true,
+                  let msg = obj["message"] as? [String: Any],
+                  let text = firstText(msg["content"]), let name = chatName(text) else { continue }
+            return GPChat(id: url.deletingPathExtension().lastPathComponent, name: name, date: date)
+        }
+        return nil
+    }
+
+    static func firstText(_ content: Any?) -> String? {
+        if let s = content as? String { return s }
+        if let arr = content as? [[String: Any]] {
+            return arr.first { $0["type"] as? String == "text" }?["text"] as? String
+        }
+        return nil
+    }
+
+    /// Skips the system's own wrapped messages ("<command-name>", "Caveat:" ...).
+    static func chatName(_ text: String) -> String? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !t.hasPrefix("<"), !t.hasPrefix("Caveat:"), !t.hasPrefix("[Request interrupted") else { return nil }
+        let first = t.split(separator: "\n").first.map(String.init) ?? t
+        return first.count > 60 ? String(first.prefix(57)) + "…" : first
+    }
+
+    static let artifactURL = try! NSRegularExpression(pattern: #"https://claude\.ai/(?:code/)?artifact/[A-Za-z0-9_-]+"#)
+
+    /// Pages published with the Artifact tool in one saved chat.
+    static func artifacts(in url: URL) -> [GPArtifact] {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return [] }
+        var names: [String: String] = [:]   // tool_use id -> page name
+        var found: [GPArtifact] = []
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let tool = Data("\"Artifact\"".utf8), result = Data("tool_result".utf8)
+        for line in data.split(separator: UInt8(ascii: "\n")) {
+            let isUse = line.range(of: tool) != nil, isResult = !names.isEmpty && line.range(of: result) != nil
+            guard isUse || isResult,
+                  let obj = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                  let msg = obj["message"] as? [String: Any],
+                  let content = msg["content"] as? [[String: Any]] else { continue }
+            for item in content {
+                if item["type"] as? String == "tool_use", item["name"] as? String == "Artifact",
+                   let id = item["id"] as? String, let input = item["input"] as? [String: Any],
+                   (input["action"] as? String ?? "publish") == "publish", input["asset"] as? Bool != true {
+                    names[id] = artifactName(input)
+                } else if item["type"] as? String == "tool_result", let id = item["tool_use_id"] as? String,
+                          let name = names[id], let text = resultText(item["content"]),
+                          let m = artifactURL.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+                          let r = Range(m.range, in: text) {
+                    let date = (obj["timestamp"] as? String).flatMap { iso.date(from: $0) } ?? .distantPast
+                    found.append(GPArtifact(name: name, url: String(text[r]), date: date))
+                }
+            }
+        }
+        return found
+    }
+
+    static func artifactName(_ input: [String: Any]) -> String {
+        if let t = input["title"] as? String, !t.isEmpty { return t }
+        if let f = input["file_path"] as? String {
+            return ((f as NSString).lastPathComponent as NSString).deletingPathExtension
+                .replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
+        }
+        return "Page"
+    }
+
+    static func resultText(_ content: Any?) -> String? {
+        if let s = content as? String { return s }
+        if let arr = content as? [[String: Any]] {
+            return arr.compactMap { $0["text"] as? String }.joined(separator: "\n")
+        }
+        return nil
+    }
+
+    // MARK: Schedules (launchd jobs that run in the project folder)
+
+    static func schedules(for path: String, in dir: String) -> [GPSchedule] {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
+        return files.filter { $0.hasSuffix(".plist") }.sorted().compactMap { file in
+            guard let plist = NSDictionary(contentsOfFile: "\(dir)/\(file)") as? [String: Any] else { return nil }
+            return schedule(plist, for: path)
+        }
+    }
+
+    static func schedule(_ plist: [String: Any], for path: String) -> GPSchedule? {
+        let wd = plist["WorkingDirectory"] as? String
+        let args = (plist["ProgramArguments"] as? [String] ?? []) + [plist["Program"] as? String ?? ""]
+        let inFolder = wd.map { $0 == path || $0.hasPrefix(path + "/") } ?? false
+        guard inFolder || args.contains(where: { $0.contains(path + "/") || $0 == path }) else { return nil }
+        let label = (plist["Label"] as? String ?? "Job").split(separator: ".").last.map(String.init) ?? "Job"
+        var when = "On demand"
+        if let i = plist["StartInterval"] as? Int { when = i % 3600 == 0 ? "Every \(i / 3600) h" : "Every \(i / 60) min" }
+        let cal = (plist["StartCalendarInterval"] as? [[String: Any]]) ?? (plist["StartCalendarInterval"] as? [String: Any]).map { [$0] }
+        if let first = cal?.first {
+            let h = first["Hour"] as? Int, m = first["Minute"] as? Int ?? 0
+            let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+            let day = (first["Weekday"] as? Int).map { days[$0 % 8] + " " } ?? "Daily "
+            when = h.map { day + String(format: "%02d:%02d", $0, m) } ?? "Hourly at :" + String(format: "%02d", m)
+            if (cal?.count ?? 0) > 1 { when += " +\(cal!.count - 1)" }
+        }
+        if plist["RunAtLoad"] as? Bool == true, when == "On demand" { when = "At login" }
+        return GPSchedule(label: label.replacingOccurrences(of: "-", with: " "), when: when)
+    }
+}
