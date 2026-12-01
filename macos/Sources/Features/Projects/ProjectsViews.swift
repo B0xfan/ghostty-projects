@@ -195,6 +195,7 @@ private struct GPInfoContent: View {
     let status: GPStatus
     @State private var info = GPProjectInfo()
     @State private var allArtifacts = false
+    @AppStorage("GPSchedulesFolded") private var schedulesFolded = false  // one choice for every window
     @Environment(\.controlActiveState) private var active
 
     var body: some View {
@@ -231,7 +232,11 @@ private struct GPInfoContent: View {
                     }
                 }
 
-                GPSectionHeader(title: "SCHEDULES") {
+                GPSectionHeader(title: "SCHEDULES" + (schedulesFolded && !info.schedules.isEmpty ? " (\(info.schedules.count))" : "")) {
+                    if !info.schedules.isEmpty {
+                        Button(schedulesFolded ? "Show" : "Hide") { schedulesFolded.toggle() }
+                            .help(schedulesFolded ? "Show the scheduled jobs" : "Roll up the scheduled jobs")
+                    }
                     Button("+ Add") {
                         GPProjectsModel.shared.newTab(in: project.path,
                             input: "claude \"Set up a schedule that runs Claude in this project. Ask me what it should do and when.\"\n",
@@ -239,7 +244,7 @@ private struct GPInfoContent: View {
                     }
                 }
                 if info.schedules.isEmpty { emptyText("None yet. A schedule runs Claude in this project at a set time.") }
-                ForEach(info.schedules) { s in
+                ForEach(schedulesFolded ? [] : info.schedules) { s in
                     HStack { Text(s.label).lineLimit(1); Spacer(); Text(s.when).foregroundColor(.secondary) }
                         .font(.system(size: 12))
                 }

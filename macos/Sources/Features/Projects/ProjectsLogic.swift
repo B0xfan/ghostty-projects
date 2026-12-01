@@ -286,8 +286,11 @@ enum GPLogic {
     static func artifactName(_ input: [String: Any]) -> String {
         if let t = input["title"] as? String, !t.isEmpty { return t }
         if let f = input["file_path"] as? String {
-            return ((f as NSString).lastPathComponent as NSString).deletingPathExtension
-                .replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
+            // "Main.dc.html", "canvas.json" say nothing: use the nearest folder with a real name.
+            let generic: Set<String> = ["index", "main", "canvas", "data", "page", "project", "site", "scratchpad", "content"]
+            let parts = f.split(separator: "/").map { String($0.split(separator: ".").first ?? "") }
+            let name = parts.reversed().first { !$0.isEmpty && !generic.contains($0.lowercased()) } ?? "Page"
+            return name.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
         }
         return "Page"
     }

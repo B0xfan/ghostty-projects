@@ -59,6 +59,8 @@ let mem = tmp.appendingPathComponent("MEMORY.md"), cmd = tmp.appendingPathCompon
 try! "- [Rule](r.md) — from memory".write(to: mem, atomically: true, encoding: .utf8)
 try! "- from claude md".write(to: cmd, atomically: true, encoding: .utf8)
 check(GPLogic.noteLines(memory: mem.path, claudeMd: cmd.path).file == mem.path, "Open shows the file the lines came from")
+check(GPLogic.artifactName(["file_path": "/s/xreport/project/canvas.json"]) == "xreport", "generic file name -> folder name")
+check(GPLogic.artifactName(["file_path": "/s/a/Main.dc.html"]) == "a", "double extension skipped")
 try? FileManager.default.removeItem(at: tmp)
 
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
