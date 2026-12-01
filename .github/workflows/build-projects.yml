@@ -1,0 +1,40 @@
+# John's Ghostty Projects copy: Mac app build. Manual start only.
+name: build-projects
+on:
+  workflow_dispatch:
+jobs:
+  build-macos:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          X=$(ls -d /Applications/Xcode_*.app | grep -v -i beta | sort -V | tail -1)
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+      - name: Install Zig 0.17.0
+        run: |
+          curl -sSfL https://ziglang.org/download/0.17.0/zig-aarch64-macos-0.17.0.tar.xz -o zig.tar.xz
+          mkdir -p "$HOME/zig" && tar -xf zig.tar.xz -C "$HOME/zig" --strip-components=1
+          echo "$HOME/zig" >> "$GITHUB_PATH"
+      - name: Build GhosttyKit
+        run: zig build -Doptimize=ReleaseFast -Demit-macos-app=false -Di18n=false
+      - name: Build Ghostty.app
+        run: |
+          cd macos
+          xcodebuild -target Ghostty -configuration Release CODE_SIGNING_ALLOWED=NO
+      - name: Rename to Ghostty Projects
+        run: |
+          cd macos/build/Release
+          P=Ghostty.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.johnhesch.ghostty-projects" $P
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName Ghostty Projects" $P || /usr/libexec/PlistBuddy -c "Add :CFBundleName string Ghostty Projects" $P
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Ghostty Projects" $P || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Ghostty Projects" $P
+          mv Ghostty.app "Ghostty Projects.app"
+          ditto -c -k --keepParent "Ghostty Projects.app" ../../../ghostty-projects.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghostty-projects-${{ github.sha }}
+          path: ghostty-projects.zip
