@@ -16,7 +16,7 @@ check(GPLogic.status(title: "✳ Fix widget", bell: false) == .open, "idle = ope
 check(GPLogic.status(title: "◐ Fix widget", bell: false) == .working, "spinner = working")
 check(GPLogic.status(title: "zsh", bell: true) == .needsYou, "bell = needs you")
 check(GPLogic.status(title: "~/Projects", bell: false) == .open, "plain title = open")
-check(GPLogic.merge(.open, .working) == .working && GPLogic.merge(.needsYou, .working) == .needsYou, "merge")
+check(max(GPStatus.open, .working) == .working && max(GPStatus.needsYou, .working) == .needsYou, "merge")
 check(GPLogic.noteText("- [Dateline rules](x.md) — iPhone releases go to the App Store") == "iPhone releases go to the App Store", "memory hook")
 check(GPLogic.noteText("- [Only title](x.md)") == "Only title", "memory title")
 check(GPLogic.noteText("- **Bold** rule") == "Bold rule", "plain bullet")
@@ -26,7 +26,7 @@ check(GPLogic.chatName("Fix the widget\nmore") == "Fix the widget", "first line"
 
 let s = GPLogic.schedule(["Label": "com.john.morning-check", "WorkingDirectory": "/p/A4",
                           "StartCalendarInterval": ["Hour": 5, "Minute": 0]], for: "/p/A4")
-check(s == GPSchedule(label: "morning check", when: "Daily 05:00"), "daily schedule")
+check(s == GPSchedule(id: "com.john.morning-check", label: "morning check", when: "Daily 05:00"), "daily schedule")
 check(GPLogic.schedule(["Label": "x", "WorkingDirectory": "/p/A4x"], for: "/p/A4") == nil, "other folder's job skipped")
 check(GPLogic.schedule(["Label": "a.b", "ProgramArguments": ["/bin/sh", "/p/A4/run.sh"], "StartInterval": 1800], for: "/p/A4")?.when == "Every 30 min", "interval schedule")
 

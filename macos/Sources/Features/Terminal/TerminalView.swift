@@ -64,6 +64,12 @@ struct TerminalView<ViewModel: TerminalViewModel>: View {
         return URL(fileURLWithPath: surfacePwd)
     }
 
+    // Ghostty Projects: the panels belong to normal windows, not the drop-down terminal.
+    private var showProjects: Bool { !(viewModel is QuickTerminalController) }
+
+    // A window that is not focused keeps its project from its last focused terminal.
+    private var projectPwd: String? { surfacePwd ?? lastFocusedSurface?.value?.pwd }
+
     var body: some View {
         switch ghostty.readiness {
         case .loading:
@@ -81,8 +87,10 @@ struct TerminalView<ViewModel: TerminalViewModel>: View {
 
                     // Ghostty Projects: projects list left, project info right.
                     HStack(spacing: 0) {
-                    GPSidebar(ghostty: ghostty, currentPath: GPProjectsModel.shared.project(for: surfacePwd)?.path)
-                    Divider()
+                    if showProjects {
+                        GPSidebar(ghostty: ghostty, currentPath: GPProjectsModel.shared.project(for: projectPwd)?.path)
+                        Divider()
+                    }
                     TerminalSplitTreeView(
                         tree: viewModel.surfaceTree,
                         action: { delegate?.performSplitAction($0) })
@@ -107,8 +115,10 @@ struct TerminalView<ViewModel: TerminalViewModel>: View {
                         }
                         .frame(idealWidth: lastFocusedSurface?.value?.initialSize?.width,
                                idealHeight: lastFocusedSurface?.value?.initialSize?.height)
-                    Divider()
-                    GPInfoPanel(ghostty: ghostty, pwd: surfacePwd)
+                    if showProjects {
+                        Divider()
+                        GPInfoPanel(ghostty: ghostty, pwd: projectPwd)
+                    }
                     }
                 }
                 // Ignore safe area to extend up in to the titlebar region if we have the "hidden" titlebar style

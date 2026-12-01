@@ -11,8 +11,10 @@ struct GPProject: Identifiable, Equatable, Codable {
     var id: String { path }
 }
 
-enum GPStatus: Equatable {
-    case working, needsYou, open, closed
+/// Ordered weakest to strongest, so `max` picks what a project with several tabs shows.
+enum GPStatus: Int, Comparable {
+    case closed, open, working, needsYou
+    static func < (a: GPStatus, b: GPStatus) -> Bool { a.rawValue < b.rawValue }
 }
 
 struct GPArtifact: Identifiable, Equatable {
@@ -29,9 +31,9 @@ struct GPChat: Identifiable, Equatable {
 }
 
 struct GPSchedule: Identifiable, Equatable {
+    var id: String          // full launchd label, unique
     var label: String
     var when: String
-    var id: String { label }
 }
 
 struct GPProjectInfo: Equatable {
@@ -74,11 +76,6 @@ enum GPLogic {
         return .open
     }
 
-    /// Strongest status wins when a project has several tabs.
-    static func merge(_ a: GPStatus, _ b: GPStatus) -> GPStatus {
-        let rank: [GPStatus: Int] = [.closed: 0, .open: 1, .working: 2, .needsYou: 3]
-        return rank[a]! >= rank[b]! ? a : b
-    }
 
     // MARK: Project list file
 
@@ -114,6 +111,12 @@ enum GPLogic {
         return defaultProjects.map { var p = $0; p.path = expand(p.path); return p }
     }
 
+    /// True when the file is missing or readable, so saving cannot wipe a file with a typo in it.
+    static func canSave(to url: URL = configURL) -> Bool {
+        guard let data = try? Data(contentsOf: url) else { return !FileManager.default.fileExists(atPath: url.path) }
+        return (try? JSONDecoder().decode([GPProject].self, from: data)) != nil
+    }
+
     static func saveProjects(_ list: [GPProject], to url: URL = configURL) {
         let home = expand("~")
         let tilde = list.map { p -> GPProject in
@@ -141,7 +144,7 @@ enum GPLogic {
         let files = chatFiles(in: chatDir)
         info.chats = files.prefix(8).compactMap { chat(from: $0.url, date: $0.date) }
         var seen = Set<String>()
-        info.artifacts = files.prefix(30).flatMap { artifacts(in: $0.url) }
+        info.artifacts = files.prefix(30).flatMap { cachedArtifacts(in: $0.url, date: $0.date) }
             .sorted { $0.date > $1.date }
             .filter { seen.insert($0.url).inserted }
         info.schedules = schedules(for: path, in: launchAgents)
@@ -155,7 +158,7 @@ enum GPLogic {
         let file = fm.fileExists(atPath: claudeMd) ? claudeMd : (fm.fileExists(atPath: memory) ? memory : nil)
         for src in [memory, claudeMd] {
             guard let text = try? String(contentsOfFile: src, encoding: .utf8) else { continue }
-            let lines = text.split(separator: "\n").compactMap { noteText(String($0)) }
+            let lines = text.components(separatedBy: .newlines).compactMap { noteText(String($0)) }
             if !lines.isEmpty { return (lines, file) }
         }
         return ([], file)
@@ -215,6 +218,35 @@ enum GPLogic {
         return first.count > 60 ? String(first.prefix(57)) + "…" : first
     }
 
+    /// Calls `body` with each line of `data`, without copying the file byte by byte.
+    static func lines(_ data: Data, _ body: (Data) -> Void) {
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            guard let base = raw.baseAddress else { return }
+            var start = 0
+            while start < raw.count {
+                let end = memchr(base + start, 0x0A, raw.count - start).map { base.distance(to: UnsafeRawPointer($0)) } ?? raw.count
+                if end > start {
+                    body(Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: base + start), count: end - start, deallocator: .none))
+                }
+                start = end + 1
+            }
+        }
+    }
+
+    /// A saved chat changes only while it is in use, so a file is read again only when it changed.
+    private static var artifactCache: [String: (date: Date, items: [GPArtifact])] = [:]
+    private static let cacheLock = NSLock()
+
+    static func cachedArtifacts(in url: URL, date: Date) -> [GPArtifact] {
+        cacheLock.lock()
+        let hit = artifactCache[url.path]
+        cacheLock.unlock()
+        if let hit, hit.date == date { return hit.items }
+        let items = artifacts(in: url)
+        cacheLock.lock(); artifactCache[url.path] = (date, items); cacheLock.unlock()
+        return items
+    }
+
     static let artifactURL = try! NSRegularExpression(pattern: #"https://claude\.ai/(?:code/)?artifact/[A-Za-z0-9_-]+"#)
 
     /// Pages published with the Artifact tool in one saved chat.
@@ -224,24 +256,29 @@ enum GPLogic {
         var found: [GPArtifact] = []
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let tool = Data("\"Artifact\"".utf8), result = Data("tool_result".utf8)
-        for line in data.split(separator: UInt8(ascii: "\n")) {
-            let isUse = line.range(of: tool) != nil, isResult = !names.isEmpty && line.range(of: result) != nil
-            guard isUse || isResult,
-                  let obj = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+        let tool = Data("\"Artifact\"".utf8)
+        var waiting: [Data] = []   // "<tool_use id>" of publishes not yet answered; only those result lines are parsed
+        lines(data) { line in
+            let isUse = line.range(of: tool) != nil
+            guard isUse || waiting.contains(where: { line.range(of: $0) != nil }),
+                  let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                   let msg = obj["message"] as? [String: Any],
-                  let content = msg["content"] as? [[String: Any]] else { continue }
+                  let content = msg["content"] as? [[String: Any]] else { return }
             for item in content {
                 if item["type"] as? String == "tool_use", item["name"] as? String == "Artifact",
                    let id = item["id"] as? String, let input = item["input"] as? [String: Any],
                    (input["action"] as? String ?? "publish") == "publish", input["asset"] as? Bool != true {
                     names[id] = artifactName(input)
+                    waiting.append(Data("\"\(id)\"".utf8))
                 } else if item["type"] as? String == "tool_result", let id = item["tool_use_id"] as? String,
                           let name = names[id], let text = resultText(item["content"]),
                           let m = artifactURL.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
                           let r = Range(m.range, in: text) {
                     let date = (obj["timestamp"] as? String).flatMap { iso.date(from: $0) } ?? .distantPast
                     found.append(GPArtifact(name: name, url: String(text[r]), date: date))
+                    names[id] = nil
+                    let key = Data("\"\(id)\"".utf8)
+                    waiting.removeAll { $0 == key }
                 }
             }
         }
@@ -282,7 +319,9 @@ enum GPLogic {
         guard inFolder || args.contains(where: { $0.contains(path + "/") || $0 == path }) else { return nil }
         let label = (plist["Label"] as? String ?? "Job").split(separator: ".").last.map(String.init) ?? "Job"
         var when = "On demand"
-        if let i = plist["StartInterval"] as? Int { when = i % 3600 == 0 ? "Every \(i / 3600) h" : "Every \(i / 60) min" }
+        if let i = plist["StartInterval"] as? Int {
+            when = i % 3600 == 0 ? "Every \(i / 3600) h" : i < 60 ? "Every \(i) s" : "Every \(i / 60) min"
+        }
         let cal = (plist["StartCalendarInterval"] as? [[String: Any]]) ?? (plist["StartCalendarInterval"] as? [String: Any]).map { [$0] }
         if let first = cal?.first {
             let h = first["Hour"] as? Int, m = first["Minute"] as? Int ?? 0
@@ -292,6 +331,6 @@ enum GPLogic {
             if (cal?.count ?? 0) > 1 { when += " +\(cal!.count - 1)" }
         }
         if plist["RunAtLoad"] as? Bool == true, when == "On demand" { when = "At login" }
-        return GPSchedule(label: label.replacingOccurrences(of: "-", with: " "), when: when)
+        return GPSchedule(id: plist["Label"] as? String ?? label, label: label.replacingOccurrences(of: "-", with: " "), when: when)
     }
 }

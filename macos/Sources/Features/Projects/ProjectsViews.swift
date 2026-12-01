@@ -164,7 +164,6 @@ struct GPInfoPanel: View {
 
                 if let p = model.project(for: pwd) {
                     GPInfoContent(ghostty: ghostty, project: p, status: model.status[p.path] ?? .closed)
-                        .id(p.path)
                 } else {
                     Text("This folder is not one of your projects.")
                         .font(.system(size: 12)).foregroundColor(.secondary)
@@ -211,7 +210,7 @@ private struct GPInfoContent: View {
                 if info.notes.isEmpty {
                     emptyText("No notes yet.")
                 }
-                ForEach(info.notes, id: \.self) { line in
+                ForEach(Array(info.notes.enumerated()), id: \.offset) { _, line in
                     Text(line).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
                 }
                 if info.notesCount > info.notes.count {

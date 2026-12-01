@@ -27,7 +27,7 @@ final class GPProjectsModel: ObservableObject {
             let title = window.title
             for surface in c.surfaceTree {
                 guard let p = project(for: surface.pwd) else { continue }
-                st[p.path] = GPLogic.merge(st[p.path] ?? .closed, GPLogic.status(title: title, bell: surface.bell))
+                st[p.path] = max(st[p.path] ?? .closed, GPLogic.status(title: title, bell: surface.bell))
                 if keys[p.path] == nil, let i = (window.tabbedWindows ?? [window]).firstIndex(of: window), i < 9 {
                     keys[p.path] = "⌘\(i + 1)"
                 }
@@ -39,8 +39,9 @@ final class GPProjectsModel: ObservableObject {
 
     /// Jumps to the project's tab, or opens a new tab there with Claude starting.
     func open(_ p: GPProject, ghostty: Ghostty.App) {
-        if let c = controller(for: p) {
-            c.window?.makeKeyAndOrderFront(nil)
+        if let c = controller(for: p), let w = c.window {
+            w.tabGroup?.selectedWindow = w
+            w.makeKeyAndOrderFront(nil)
             return
         }
         newTab(in: p.path, input: "claude\n", ghostty: ghostty)
@@ -59,6 +60,13 @@ final class GPProjectsModel: ObservableObject {
 
     /// "+ New project": pick a folder; one under Clients goes in CLIENTS.
     func addProject() {
+        guard GPLogic.canSave() else {
+            let alert = NSAlert()
+            alert.messageText = "Your project list file has a mistake in it"
+            alert.informativeText = "Fix ~/.config/ghostty-projects/projects.json first, so it is not overwritten."
+            alert.runModal()
+            return
+        }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
