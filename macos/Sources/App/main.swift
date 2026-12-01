@@ -2,6 +2,15 @@ import AppKit
 import Cocoa
 import GhosttyKit
 
+// Workbench opened by a Claude Code session inherits that session's markers,
+// and every Claude started in our terminals would then think it is a child
+// session (no transcript saved). Drop them before ghostty_init snapshots environ.
+// The whole prefix goes: Claude re-adds its own, and settings set in shell rc files come back in the shell.
+for key in ProcessInfo.processInfo.environment.keys
+where key == "CLAUDECODE" || key.hasPrefix("CLAUDE_CODE_") {
+    unsetenv(key)
+}
+
 // Initialize Ghostty global state. We do this once right away because the
 // CLI APIs require it and it lets us ensure it is done immediately for the
 // rest of the app.
