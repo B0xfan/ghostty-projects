@@ -28,6 +28,7 @@ jobs:
         run: zig build -Doptimize=ReleaseFast -Demit-macos-app=false -Di18n=false
       - name: Build Ghostty.app
         run: |
+          mkdir -p zig-out/share/locale  # i18n is off, but the Xcode project still bundles this folder
           cd macos
           xcodebuild -target Ghostty -configuration Release CODE_SIGNING_ALLOWED=NO
       - name: Rename to Ghostty Projects
