@@ -9,6 +9,8 @@ final class GPProjectsModel: ObservableObject {
     @Published private(set) var status: [String: GPStatus] = [:]     // by project path
     @Published private(set) var shortcut: [String: String] = [:]     // "⌘2" for an open tab
     private var timer: Timer?
+    /// Folder each tab was opened in by the sidebar, until its shell reports one (or forever without OSC 7).
+    private var opened: [ObjectIdentifier: String] = [:]
 
     private init() {
         projects = GPLogic.loadProjects()
@@ -22,13 +24,18 @@ final class GPProjectsModel: ObservableObject {
     func refresh() {
         var st: [String: GPStatus] = [:]
         var keys: [String: String] = [:]
-        for c in TerminalController.all {
+        let all = TerminalController.all
+        let live = Set(all.map(ObjectIdentifier.init))
+        opened = opened.filter { live.contains($0.key) }
+        for c in all {
             guard let window = c.window else { continue }
-            let title = window.title
+            // John's tab hook marks the whole tab (its name override); Claude's own title is per split.
+            let marked = c.titleOverride?.hasPrefix("✅") == true
             for surface in c.surfaceTree {
-                guard let p = project(for: surface.pwd) else { continue }
-                st[p.path] = max(st[p.path] ?? .closed, GPLogic.status(title: title, bell: surface.bell))
-                if keys[p.path] == nil, let i = (window.tabbedWindows ?? [window]).firstIndex(of: window), i < 9 {
+                guard let p = project(for: pwd(surface, in: c)) else { continue }
+                st[p.path] = max(st[p.path] ?? .closed, GPLogic.status(title: marked ? "✅" : surface.title, bell: surface.bell))
+                // ⌘1–⌘8 go to that tab; Ghostty's ⌘9 is the last tab, so it gets no label.
+                if keys[p.path] == nil, let i = (window.tabbedWindows ?? [window]).firstIndex(of: window), i < 8 {
                     keys[p.path] = "⌘\(i + 1)"
                 }
             }
@@ -51,11 +58,18 @@ final class GPProjectsModel: ObservableObject {
         var config = Ghostty.SurfaceConfiguration()
         config.workingDirectory = path
         config.initialInput = input
-        _ = TerminalController.newTab(ghostty, from: NSApp.keyWindow ?? TerminalController.preferredParent?.window, withBaseConfig: config)
+        if let c = TerminalController.newTab(ghostty, from: NSApp.keyWindow ?? TerminalController.preferredParent?.window, withBaseConfig: config) {
+            opened[ObjectIdentifier(c)] = path
+        }
+        refresh()
+    }
+
+    private func pwd(_ s: Ghostty.SurfaceView, in c: TerminalController) -> String? {
+        s.pwd ?? opened[ObjectIdentifier(c)]
     }
 
     private func controller(for p: GPProject) -> TerminalController? {
-        TerminalController.all.first { c in c.surfaceTree.contains { project(for: $0.pwd) == p } }
+        TerminalController.all.first { c in c.surfaceTree.contains { project(for: pwd($0, in: c)) == p } }
     }
 
     /// "+ New project": pick a folder; one under Clients goes in CLIENTS.
@@ -72,7 +86,9 @@ final class GPProjectsModel: ObservableObject {
         panel.canChooseFiles = false
         panel.prompt = "Add Project"
         panel.directoryURL = URL(fileURLWithPath: GPLogic.expand("~/Projects"))
-        guard panel.runModal() == .OK, let url = panel.url, !projects.contains(where: { $0.path == url.path }) else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        projects = GPLogic.loadProjects()  // pick up hand edits to the file before writing it back
+        guard !projects.contains(where: { $0.path == url.path }) else { refresh(); return }
         let group = url.path.contains("/Clients/") ? "CLIENTS" : "MY APPS"
         projects.append(GPProject(name: url.lastPathComponent, path: url.path, group: group))
         GPLogic.saveProjects(projects)

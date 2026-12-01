@@ -14,6 +14,8 @@ check(GPLogic.status(title: "✅ Dateline", bell: false) == .needsYou, "done mar
 check(GPLogic.status(title: "✨ Dateline", bell: false) == .open, "ready mark = open")
 check(GPLogic.status(title: "✳ Fix widget", bell: false) == .open, "idle = open")
 check(GPLogic.status(title: "◐ Fix widget", bell: false) == .working, "spinner = working")
+check(GPLogic.status(title: "◑ Claude Code", bell: false) == .working, "live spinner frame = working")
+check(GPLogic.status(title: "📁 Projects", bell: false) == .open && GPLogic.status(title: "λ zsh", bell: false) == .open, "other symbols = open")
 check(GPLogic.status(title: "zsh", bell: true) == .needsYou, "bell = needs you")
 check(GPLogic.status(title: "~/Projects", bell: false) == .open, "plain title = open")
 check(max(GPStatus.open, .working) == .working && max(GPStatus.needsYou, .working) == .needsYou, "merge")
@@ -29,6 +31,12 @@ let s = GPLogic.schedule(["Label": "com.john.morning-check", "WorkingDirectory":
 check(s == GPSchedule(id: "com.john.morning-check", label: "morning check", when: "Daily 05:00"), "daily schedule")
 check(GPLogic.schedule(["Label": "x", "WorkingDirectory": "/p/A4x"], for: "/p/A4") == nil, "other folder's job skipped")
 check(GPLogic.schedule(["Label": "a.b", "ProgramArguments": ["/bin/sh", "/p/A4/run.sh"], "StartInterval": 1800], for: "/p/A4")?.when == "Every 30 min", "interval schedule")
+
+func when(_ p: [String: Any]) -> String? { GPLogic.schedule(p.merging(["Label": "a.b", "WorkingDirectory": "/p/A4"]) { a, _ in a }, for: "/p/A4")?.when }
+check(when(["StartCalendarInterval": ["Hour": 5]]) == "Daily every min 05:00–05:59", "missing minute = every minute")
+check(when(["StartCalendarInterval": [String: Any]()]) == "Every minute", "empty calendar = every minute")
+check(when(["StartCalendarInterval": ["Minute": 15]]) == "Hourly at :15", "hourly")
+check(when(["StartInterval": 90]) == "Every 90 s" && when(["StartInterval": 0]) == "On demand", "odd intervals")
 
 // Saved chat with one published page, in a throwaway folder.
 let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("gp-check-\(UUID().uuidString)")
@@ -47,6 +55,10 @@ let info = GPLogic.loadInfo(path: "/p/A4", claudeDir: tmp.path, launchAgents: tm
 check(info.chats.map(\.name) == ["Make the week ahead widget"] && info.chats.first?.id == "sess-1", "chat name and id")
 check(info.artifacts.map(\.url) == ["https://claude.ai/code/artifact/abc-123"], "published page found, read skipped")
 check(info.artifacts.first?.name == "week ahead mockup", "page name from file")
+let mem = tmp.appendingPathComponent("MEMORY.md"), cmd = tmp.appendingPathComponent("CLAUDE.md")
+try! "- [Rule](r.md) — from memory".write(to: mem, atomically: true, encoding: .utf8)
+try! "- from claude md".write(to: cmd, atomically: true, encoding: .utf8)
+check(GPLogic.noteLines(memory: mem.path, claudeMd: cmd.path).file == mem.path, "Open shows the file the lines came from")
 try? FileManager.default.removeItem(at: tmp)
 
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")

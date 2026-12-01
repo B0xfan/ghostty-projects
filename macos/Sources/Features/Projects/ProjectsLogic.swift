@@ -64,13 +64,12 @@ enum GPLogic {
     }
 
     /// Status from a tab's title. John's tab hook puts "✅ " on a tab when Claude finishes
-    /// (waiting on him) and "✨ " after a clear; Claude Code itself puts "✳ " when idle and a
-    /// moving symbol while it works.
+    /// (waiting on him); Claude Code puts "✳ " when idle and a turning circle (◐◓◑◒) while it works.
+    /// shortcut: the circle set was read live from Claude Code 2.1.333; recheck if Working dots stop showing.
     static func status(title: String, bell: Bool) -> GPStatus {
         if bell || title.hasPrefix("✅") { return .needsYou }
         let chars = Array(title)
-        if chars.count > 2, chars[1] == " ", let s = chars[0].unicodeScalars.first,
-           !s.isASCII, !["✳", "✨", "✅"].contains(chars[0]) {
+        if chars.count > 2, chars[1] == " ", let s = chars[0].unicodeScalars.first, (0x25D0...0x25D3).contains(s.value) {
             return .working
         }
         return .open
@@ -152,16 +151,15 @@ enum GPLogic {
     }
 
     /// Lines Claude reads for the project: the memory index (one fact per line), else CLAUDE.md bullets.
-    /// `file` is what "Open" shows: the project's CLAUDE.md when there is one.
+    /// `file` is what "Open" shows: the file the lines came from, else the project's CLAUDE.md.
     static func noteLines(memory: String, claudeMd: String) -> (lines: [String], file: String?) {
         let fm = FileManager.default
-        let file = fm.fileExists(atPath: claudeMd) ? claudeMd : (fm.fileExists(atPath: memory) ? memory : nil)
         for src in [memory, claudeMd] {
             guard let text = try? String(contentsOfFile: src, encoding: .utf8) else { continue }
             let lines = text.components(separatedBy: .newlines).compactMap { noteText(String($0)) }
-            if !lines.isEmpty { return (lines, file) }
+            if !lines.isEmpty { return (lines, src) }
         }
-        return ([], file)
+        return ([], fm.fileExists(atPath: claudeMd) ? claudeMd : (fm.fileExists(atPath: memory) ? memory : nil))
     }
 
     /// "- [Title](file.md) — hook" -> "hook" (or "Title"); "- plain rule" -> "plain rule".
@@ -319,15 +317,21 @@ enum GPLogic {
         guard inFolder || args.contains(where: { $0.contains(path + "/") || $0 == path }) else { return nil }
         let label = (plist["Label"] as? String ?? "Job").split(separator: ".").last.map(String.init) ?? "Job"
         var when = "On demand"
-        if let i = plist["StartInterval"] as? Int {
-            when = i % 3600 == 0 ? "Every \(i / 3600) h" : i < 60 ? "Every \(i) s" : "Every \(i / 60) min"
+        if let i = plist["StartInterval"] as? Int, i > 0 {
+            when = i % 3600 == 0 ? "Every \(i / 3600) h" : i % 60 == 0 ? "Every \(i / 60) min" : "Every \(i) s"
         }
         let cal = (plist["StartCalendarInterval"] as? [[String: Any]]) ?? (plist["StartCalendarInterval"] as? [String: Any]).map { [$0] }
         if let first = cal?.first {
-            let h = first["Hour"] as? Int, m = first["Minute"] as? Int ?? 0
+            // launchd: a missing key means "every value" of it.
+            let h = first["Hour"] as? Int, m = first["Minute"] as? Int
             let days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
             let day = (first["Weekday"] as? Int).map { days[$0 % 8] + " " } ?? "Daily "
-            when = h.map { day + String(format: "%02d:%02d", $0, m) } ?? "Hourly at :" + String(format: "%02d", m)
+            switch (h, m) {
+            case let (h?, m?): when = day + String(format: "%02d:%02d", h, m)
+            case let (nil, m?): when = (day == "Daily " ? "Hourly" : day + "hourly") + " at :" + String(format: "%02d", m)
+            case let (h?, nil): when = day + String(format: "every min %02d:00–%02d:59", h, h)
+            case (nil, nil): when = day == "Daily " ? "Every minute" : day + "every minute"
+            }
             if (cal?.count ?? 0) > 1 { when += " +\(cal!.count - 1)" }
         }
         if plist["RunAtLoad"] as? Bool == true, when == "On demand" { when = "At login" }

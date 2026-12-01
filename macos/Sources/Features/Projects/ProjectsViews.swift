@@ -164,6 +164,7 @@ struct GPInfoPanel: View {
 
                 if let p = model.project(for: pwd) {
                     GPInfoContent(ghostty: ghostty, project: p, status: model.status[p.path] ?? .closed)
+                        .id(p.path)  // a new project starts with an empty panel, never the old one's chats
                 } else {
                     Text("This folder is not one of your projects.")
                         .font(.system(size: 12)).foregroundColor(.secondary)
@@ -194,6 +195,7 @@ private struct GPInfoContent: View {
     let status: GPStatus
     @State private var info = GPProjectInfo()
     @State private var allArtifacts = false
+    @Environment(\.controlActiveState) private var active
 
     var body: some View {
         ScrollView {
@@ -253,12 +255,14 @@ private struct GPInfoContent: View {
             .padding(.horizontal, 12).padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .task(id: project.path) {
-            // Reload now and every minute while this project is showing.
+        .task(id: active == .key) {
+            // Load once, then every minute only in the window John is using (background tabs stay idle).
+            guard active == .key || info == GPProjectInfo() else { return }
             while !Task.isCancelled {
                 let path = project.path
                 let loaded = await Task.detached(priority: .utility) { GPLogic.loadInfo(path: path) }.value
                 if loaded != info { info = loaded }
+                if active != .key { break }
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
             }
         }
