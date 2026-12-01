@@ -74,6 +74,13 @@ final class GPProjectsModel: ObservableObject {
 
     /// "+ New project": pick a folder; one under Clients goes in CLIENTS.
     func addProject() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.prompt = "Add Project"
+        panel.directoryURL = URL(fileURLWithPath: GPLogic.expand("~/Projects"))
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        // Checked after the picker closes, so a file broken while it was open is never overwritten.
         guard GPLogic.canSave() else {
             let alert = NSAlert()
             alert.messageText = "Your project list file has a mistake in it"
@@ -81,12 +88,6 @@ final class GPProjectsModel: ObservableObject {
             alert.runModal()
             return
         }
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.prompt = "Add Project"
-        panel.directoryURL = URL(fileURLWithPath: GPLogic.expand("~/Projects"))
-        guard panel.runModal() == .OK, let url = panel.url else { return }
         projects = GPLogic.loadProjects()  // pick up hand edits to the file before writing it back
         guard !projects.contains(where: { $0.path == url.path }) else { refresh(); return }
         let group = url.path.contains("/Clients/") ? "CLIENTS" : "MY APPS"
