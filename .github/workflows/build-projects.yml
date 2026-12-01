@@ -31,15 +31,15 @@ jobs:
           mkdir -p zig-out/share/locale  # i18n is off, but the Xcode project still bundles this folder
           cd macos
           xcodebuild -target Ghostty -configuration Release CODE_SIGNING_ALLOWED=NO
-      - name: Rename to Ghostty Projects
+      - name: Rename to Workbench
         run: |
           cd macos/build/Release
           P=Ghostty.app/Contents/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.johnhesch.ghostty-projects" $P
-          /usr/libexec/PlistBuddy -c "Set :CFBundleName Ghostty Projects" $P || /usr/libexec/PlistBuddy -c "Add :CFBundleName string Ghostty Projects" $P
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Ghostty Projects" $P || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Ghostty Projects" $P
-          mv Ghostty.app "Ghostty Projects.app"
-          ditto -c -k --keepParent "Ghostty Projects.app" ../../../ghostty-projects.zip
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName Workbench" $P || /usr/libexec/PlistBuddy -c "Add :CFBundleName string Workbench" $P
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Workbench" $P || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Workbench" $P
+          mv Ghostty.app Workbench.app
+          ditto -c -k --keepParent Workbench.app ../../../ghostty-projects.zip
       - uses: actions/upload-artifact@v4
         with:
           name: ghostty-projects-${{ github.sha }}

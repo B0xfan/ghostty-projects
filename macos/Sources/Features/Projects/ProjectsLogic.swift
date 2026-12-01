@@ -91,7 +91,7 @@ enum GPLogic {
         .init(name: "Reading Vault", path: "~/Projects/reading-vault", group: "MY APPS"),
         .init(name: "LifeWorld", path: "~/Projects/lifeworld-plugin", group: "MY APPS"),
         .init(name: "OpenSEO", path: "~/Projects/open-seo", group: "MY APPS"),
-        .init(name: "Ghostty Projects", path: "~/Projects/ghostty-projects", group: "MY APPS"),
+        .init(name: "Workbench", path: "~/Projects/ghostty-projects", group: "MY APPS"),
         .init(name: "Essential Drips", path: "~/Projects/Clients/Essential Drips", group: "CLIENTS"),
         .init(name: "Pipa Fria", path: "~/Projects/Clients/Pipa Fria", group: "CLIENTS"),
         .init(name: "FLEX", path: "~/Projects/Clients/Flex Language Institute", group: "CLIENTS"),
