@@ -87,7 +87,7 @@
                                     <action selector="showAbout:" target="-1" id="tGt-68-tLn"/>
                                 </connections>
                             </menuItem>
-                            <menuItem title="Check for Updates..." id="GEA-5y-yzH">
+                            <menuItem title="Check for Updates..." hidden="YES" id="GEA-5y-yzH">
                                 <modifierMask key="keyEquivalentModifierMask"/>
                                 <connections>
                                     <action selector="checkForUpdates:" target="bbz-4X-AYv" id="z2n-lC-48f"/>

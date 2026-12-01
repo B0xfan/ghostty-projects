@@ -229,8 +229,7 @@ class AppDelegate: NSObject,
         // Initial config loading
         ghosttyConfigDidChange(config: ghostty.config)
 
-        // Start our update checker.
-        updateController.startUpdater()
+        // Workbench: no update feed (new builds are installed directly), so the update checker stays off.
 
         // Register our service provider. This must happen after everything is initialized.
         NSApp.servicesProvider = ServiceProvider()
@@ -1005,7 +1004,7 @@ class AppDelegate: NSObject,
     }
 
     @IBAction func checkForUpdates(_ sender: Any?) {
-        updateController.checkForUpdates()
+        // Workbench: no update feed, so a check could only fail; the menu item is hidden too.
         // UpdateSimulator.happyPath.simulate(with: updateViewModel)
     }
 
