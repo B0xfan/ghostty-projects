@@ -55,6 +55,7 @@ struct GPSidebar: View {
     @ObservedObject var ghostty: Ghostty.App
     @ObservedObject private var model = GPProjectsModel.shared
     @AppStorage("gpSidebarShown") private var shown = true
+    @State private var dropTarget: String?
     let currentPath: String?
 
     var body: some View {
@@ -77,8 +78,17 @@ struct GPSidebar: View {
                                 .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 3)
                             ForEach(model.projects.filter { $0.group == group }) { p in
                                 GPProjectRow(project: p, status: model.status[p.path] ?? .closed,
-                                             shortcut: model.shortcut[p.path], selected: p.path == currentPath) {
+                                             shortcut: model.shortcut[p.path], selected: p.path == currentPath,
+                                             dropTarget: dropTarget == p.path) {
                                     model.open(p, ghostty: ghostty)
+                                }
+                                .draggable(p.path)
+                                .dropDestination(for: String.self) { paths, _ in
+                                    guard let dragged = paths.first else { return false }
+                                    model.move(dragged, onto: p.path)
+                                    return true
+                                } isTargeted: { on in
+                                    if on { dropTarget = p.path } else if dropTarget == p.path { dropTarget = nil }
                                 }
                             }
                         }
@@ -128,6 +138,7 @@ private struct GPProjectRow: View {
     let status: GPStatus
     let shortcut: String?
     let selected: Bool
+    var dropTarget = false
     let action: () -> Void
 
     var body: some View {
@@ -144,10 +155,11 @@ private struct GPProjectRow: View {
             .foregroundColor(selected ? .white : .primary)
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 5).fill(selected ? Color.accentColor : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Color.accentColor, lineWidth: dropTarget ? 1.5 : 0))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(project.path)
+        .help("\(project.path)\nDrag to reorder")
         .accessibilityLabel("\(project.name), \(statusWord(status))")
     }
 }

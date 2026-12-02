@@ -87,18 +87,33 @@ final class GPProjectsModel: ObservableObject {
         panel.directoryURL = URL(fileURLWithPath: GPLogic.expand("~/Projects"))
         guard panel.runModal() == .OK, let url = panel.url else { return }
         // Checked after the picker closes, so a file broken while it was open is never overwritten.
-        guard GPLogic.canSave() else {
-            let alert = NSAlert()
-            alert.messageText = "Your project list file has a mistake in it"
-            alert.informativeText = "Fix ~/.config/ghostty-projects/projects.json first, so it is not overwritten."
-            alert.runModal()
-            return
-        }
-        projects = GPLogic.loadProjects()  // pick up hand edits to the file before writing it back
+        guard reloadForSave() else { return }
         guard !projects.contains(where: { $0.path == url.path }) else { refresh(); return }
         let group = url.path.contains("/Clients/") ? "CLIENTS" : "MY APPS"
         projects.append(GPProject(name: url.lastPathComponent, path: url.path, group: group))
         GPLogic.saveProjects(projects)
         refresh()
+    }
+
+    /// Drag and drop in the sidebar; the new order is saved to the project list file.
+    func move(_ dragged: String, onto target: String) {
+        guard reloadForSave() else { return }
+        let moved = GPLogic.move(dragged, onto: target, in: projects)
+        guard moved != projects else { return }
+        projects = moved
+        GPLogic.saveProjects(projects)
+    }
+
+    /// Picks up hand edits to the file before writing it back; refuses (with a message) when the file has a mistake.
+    private func reloadForSave() -> Bool {
+        guard GPLogic.canSave() else {
+            let alert = NSAlert()
+            alert.messageText = "Your project list file has a mistake in it"
+            alert.informativeText = "Fix ~/.config/ghostty-projects/projects.json first, so it is not overwritten."
+            alert.runModal()
+            return false
+        }
+        projects = GPLogic.loadProjects()
+        return true
     }
 }

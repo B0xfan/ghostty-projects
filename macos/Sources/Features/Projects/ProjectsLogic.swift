@@ -125,6 +125,20 @@ enum GPLogic {
         return defaultProjects.map { var p = $0; p.path = expand(p.path); return p }
     }
 
+    /// Drag and drop: `dragged` takes `target`'s place and joins its group. Moving down a group lands
+    /// after the target, moving up (or in from another group) lands before it.
+    static func move(_ dragged: String, onto target: String, in list: [GPProject]) -> [GPProject] {
+        guard dragged != target, let i = list.firstIndex(where: { $0.path == dragged }),
+              let j = list.firstIndex(where: { $0.path == target }) else { return list }
+        var out = list
+        var p = out.remove(at: i)
+        let after = i < j && p.group == list[j].group
+        p.group = list[j].group
+        let k = out.firstIndex(where: { $0.path == target })!
+        out.insert(p, at: after ? k + 1 : k)
+        return out
+    }
+
     /// True when the file is missing or readable, so saving cannot wipe a file with a typo in it.
     static func canSave(to url: URL = configURL) -> Bool {
         guard let data = try? Data(contentsOf: url) else { return !FileManager.default.fileExists(atPath: url.path) }

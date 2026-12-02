@@ -80,6 +80,13 @@ session("2.json", pid: getpid(), status: "idle", cwd: "/p/B")
 session("3.json", pid: 999_999, status: "shell", cwd: "/p/C")   // no such process
 check(GPLogic.backgroundFolders(sessionsDir: sess.path) == ["/p/A4"], "only live chats with a background job")
 check(GPStatus.background < .working && GPStatus.open < .background, "background ranks between open and working")
+let order = [GPProject(name: "A", path: "/a", group: "MY APPS"), GPProject(name: "B", path: "/b", group: "MY APPS"),
+             GPProject(name: "C", path: "/c", group: "MY APPS"), GPProject(name: "X", path: "/x", group: "CLIENTS")]
+check(GPLogic.move("/a", onto: "/c", in: order).map(\.name) == ["B", "C", "A", "X"], "drag down lands after target")
+check(GPLogic.move("/c", onto: "/a", in: order).map(\.name) == ["C", "A", "B", "X"], "drag up lands before target")
+let cross = GPLogic.move("/x", onto: "/b", in: order)
+check(cross.map(\.name) == ["A", "X", "B", "C"] && cross[1].group == "MY APPS", "drag into another group joins it")
+check(GPLogic.move("/a", onto: "/a", in: order) == order && GPLogic.move("/zz", onto: "/a", in: order) == order, "self or unknown drop is a no-op")
 try? FileManager.default.removeItem(at: tmp)
 
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
