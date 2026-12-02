@@ -254,7 +254,7 @@ private struct GPInfoContent: View {
                     }
                     Button("+ Add") {
                         GPProjectsModel.shared.newTab(in: project.path,
-                            input: "claude \"Set up a schedule that runs Claude in this project. Ask me what it should do and when.\"\n",
+                            input: "claude \"Set up a schedule that runs Claude in this project. Ask me what it should do and when.\"",
                             ghostty: ghostty)
                     }
                 }
@@ -268,7 +268,7 @@ private struct GPInfoContent: View {
                 if info.chats.isEmpty { emptyText("No chats yet.") }
                 ForEach(info.chats) { c in
                     linkRow(c.name, shortDate(c.date), help: "Reopen this chat in a new tab") {
-                        GPProjectsModel.shared.newTab(in: project.path, input: "claude --resume \(c.id)\n", ghostty: ghostty)
+                        GPProjectsModel.shared.newTab(in: project.path, input: "claude --resume \(c.id)", ghostty: ghostty)
                     }
                 }
             }

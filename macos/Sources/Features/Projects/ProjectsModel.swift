@@ -55,15 +55,17 @@ final class GPProjectsModel: ObservableObject {
             w.makeKeyAndOrderFront(nil)
             return
         }
-        newTab(in: p.path, input: "claude\n", ghostty: ghostty)
+        newTab(in: p.path, input: "claude", ghostty: ghostty)
     }
 
-    func newTab(in path: String, input: String, ghostty: Ghostty.App) {
+    /// Opens a tab in the project named after it, running `command`; a clean quit (/exit) closes the tab, an error leaves it open to read.
+    func newTab(in path: String, input command: String, ghostty: Ghostty.App) {
         var config = Ghostty.SurfaceConfiguration()
         config.workingDirectory = path
-        config.initialInput = input
+        config.initialInput = command + " && exit\n"
         if let c = TerminalController.newTab(ghostty, from: NSApp.keyWindow ?? TerminalController.preferredParent?.window, withBaseConfig: config) {
             opened[ObjectIdentifier(c)] = path
+            c.titleOverride = project(for: path)?.name
         }
         refresh()
     }
