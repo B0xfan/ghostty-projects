@@ -25,6 +25,15 @@ check(GPLogic.noteText("- **Bold** rule") == "Bold rule", "plain bullet")
 check(GPLogic.noteText("# Heading") == nil, "heading skipped")
 check(GPLogic.chatName("<command-name>/clear</command-name>") == nil, "system message skipped")
 check(GPLogic.chatName("Fix the widget\nmore") == "Fix the widget", "first line")
+let titled = Data("""
+{"type":"user","message":{"content":"long first message"}}
+{"type":"ai-title","aiTitle":"Old title"}
+{"type":"ai-title","aiTitle":"Menu name fix"}
+""".utf8)
+check(GPLogic.chatTitle(in: titled) == "Menu name fix", "latest summary title wins")
+check(GPLogic.chatTitle(in: titled + Data("\n{\"type\":\"custom-title\",\"customTitle\":\"Mine\"}".utf8)) == "Mine", "renamed title wins")
+check(GPLogic.chatTitle(in: Data("{\"type\":\"user\"}".utf8)) == nil, "no title falls back")
+check(GPLogic.chatTitle(in: titled + Data("\n{\"type\":\"custom-title\",\"customTitle\":\" \"}".utf8)) == "Menu name fix", "blank rename ignored")
 
 let s = GPLogic.schedule(["Label": "com.john.morning-check", "WorkingDirectory": "/p/A4",
                           "StartCalendarInterval": ["Hour": 5, "Minute": 0]], for: "/p/A4")

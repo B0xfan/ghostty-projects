@@ -141,7 +141,7 @@ enum GPLogic {
         info.notesCount = notes.lines.count
         info.notesFile = notes.file
         let files = chatFiles(in: chatDir)
-        info.chats = files.prefix(8).compactMap { chat(from: $0.url, date: $0.date) }
+        info.chats = Array(files.prefix(200).lazy.compactMap { chat(from: $0.url, date: $0.date) }.prefix(8))
         var seen = Set<String>()
         info.artifacts = files.prefix(30).flatMap { cachedArtifacts(in: $0.url, date: $0.date) }
             .sorted { $0.date > $1.date }
@@ -185,19 +185,36 @@ enum GPLogic {
             .sorted { $0.1 > $1.1 }
     }
 
-    /// A saved chat, named after the first thing John typed in it (chats save no title).
+    /// A saved chat, named by its Claude Code title, else the first thing John typed in it.
     static func chat(from url: URL, date: Date) -> GPChat? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? handle.close() }
-        let data = handle.readData(ofLength: 512 * 1024)
-        for line in data.split(separator: UInt8(ascii: "\n")) {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        // Runs started by a script or a skill (reviews, nightly jobs) are not chats to go back to.
+        if data.prefix(64 * 1024).range(of: Data("\"entrypoint\":\"sdk-".utf8)) != nil { return nil }
+        let id = url.deletingPathExtension().lastPathComponent
+        if let title = chatTitle(in: data) { return GPChat(id: id, name: title, date: date) }
+        for line in data.prefix(512 * 1024).split(separator: UInt8(ascii: "\n")) {
             guard let obj = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
                   obj["type"] as? String == "user", obj["isMeta"] as? Bool != true,
                   let msg = obj["message"] as? [String: Any],
                   let text = firstText(msg["content"]), let name = chatName(text) else { continue }
-            return GPChat(id: url.deletingPathExtension().lastPathComponent, name: name, date: date)
+            return GPChat(id: id, name: name, date: date)
         }
         return nil
+    }
+
+    /// The title Claude Code shows on resume: the last /rename, else its latest summary title.
+    static func chatTitle(in data: Data) -> String? {
+        var custom: String?, ai: String?
+        let marker = Data("-title\"".utf8)   // only title lines are parsed
+        lines(data) { line in
+            guard line.range(of: marker) != nil,
+                  let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
+            let t = (obj["customTitle"] ?? obj["aiTitle"]) as? String
+            guard let t = t?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return }
+            if obj["type"] as? String == "custom-title" { custom = t }
+            if obj["type"] as? String == "ai-title" { ai = t }
+        }
+        return custom ?? ai
     }
 
     static func firstText(_ content: Any?) -> String? {
