@@ -7,24 +7,19 @@ private let gpBlue = Color(red: 0.04, green: 0.52, blue: 1.0)
 
 private struct GPDot: View {
     let status: GPStatus
-    @State private var dim = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        Circle()
-            .fill(status == .working ? gpGreen : status == .needsYou ? gpOrange : status == .yourTurn ? gpBlue : status == .open ? Color.gray : Color.clear)
-            .overlay(Circle().strokeBorder(status == .background ? gpGreen : Color.gray,
-                                           lineWidth: status == .background ? 1.5 : status == .closed ? 1 : 0))
-            .opacity(status == .background && dim ? 0.35 : 1)
-            .frame(width: 8, height: 8)
-            .onAppear { pulse() }
-            .onChange(of: status) { _ in pulse() }
-            .accessibilityHidden(true)
-    }
-
-    /// The background ring pulses gently; everything else stays still.
-    private func pulse() {
-        guard status == .background, !reduceMotion else { dim = false; return }
-        withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { dim = true }
+        // The background ring pulses from the clock, so a sidebar refresh can't cancel it the way it did a state animation.
+        let pulsing = status == .background && !reduceMotion
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !pulsing)) { t in
+            Circle()
+                .fill(status == .working ? gpGreen : status == .needsYou ? gpOrange : status == .yourTurn ? gpBlue : status == .open ? Color.gray : Color.clear)
+                .overlay(Circle().strokeBorder(status == .background ? gpGreen : Color.gray,
+                                               lineWidth: status == .background ? 1.5 : status == .closed ? 1 : 0))
+                .opacity(pulsing ? 0.675 + 0.325 * cos(t.date.timeIntervalSinceReferenceDate * .pi / 0.8) : 1)
+                .frame(width: 8, height: 8)
+        }
+        .accessibilityHidden(true)
     }
 }
 
