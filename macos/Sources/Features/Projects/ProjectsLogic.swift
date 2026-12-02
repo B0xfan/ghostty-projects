@@ -13,7 +13,7 @@ struct GPProject: Identifiable, Equatable, Codable {
 
 /// Ordered weakest to strongest, so `max` picks what a project with several tabs shows.
 enum GPStatus: Int, Comparable {
-    case closed, open, working, needsYou
+    case closed, open, background, working, needsYou
     static func < (a: GPStatus, b: GPStatus) -> Bool { a.rawValue < b.rawValue }
 }
 
@@ -73,6 +73,20 @@ enum GPLogic {
             return .working
         }
         return .open
+    }
+
+    /// Folders of live Claude chats that finished replying but still run a background job
+    /// (Claude Code writes `"status":"shell"` to ~/.claude/sessions/<pid>.json then).
+    /// shortcut: "shell" was read live from Claude Code 2.1.334; recheck if background rings stop showing.
+    static func backgroundFolders(sessionsDir: String = expand("~/.claude/sessions")) -> [String] {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: sessionsDir)) ?? []
+        return files.filter { $0.hasSuffix(".json") }.compactMap { name in
+            guard let data = FileManager.default.contents(atPath: "\(sessionsDir)/\(name)"),
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  obj["status"] as? String == "shell", let cwd = obj["cwd"] as? String,
+                  let pid = obj["pid"] as? Int32, kill(pid, 0) == 0 else { return nil }   // a crashed chat leaves its file behind
+            return cwd
+        }
     }
 
 

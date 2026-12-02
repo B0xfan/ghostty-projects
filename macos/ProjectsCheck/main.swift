@@ -70,6 +70,16 @@ try! "- from claude md".write(to: cmd, atomically: true, encoding: .utf8)
 check(GPLogic.noteLines(memory: mem.path, claudeMd: cmd.path).file == mem.path, "Open shows the file the lines came from")
 check(GPLogic.artifactName(["file_path": "/s/xreport/project/canvas.json"]) == "xreport", "generic file name -> folder name")
 check(GPLogic.artifactName(["file_path": "/s/a/Main.dc.html"]) == "a", "double extension skipped")
+let sess = tmp.appendingPathComponent("sessions")
+try? FileManager.default.createDirectory(at: sess, withIntermediateDirectories: true)
+func session(_ name: String, pid: Int32, status: String, cwd: String) {
+    try? #"{"pid":\#(pid),"status":"\#(status)","cwd":"\#(cwd)"}"#.write(to: sess.appendingPathComponent(name), atomically: true, encoding: .utf8)
+}
+session("1.json", pid: getpid(), status: "shell", cwd: "/p/A4")
+session("2.json", pid: getpid(), status: "idle", cwd: "/p/B")
+session("3.json", pid: 999_999, status: "shell", cwd: "/p/C")   // no such process
+check(GPLogic.backgroundFolders(sessionsDir: sess.path) == ["/p/A4"], "only live chats with a background job")
+check(GPStatus.background < .working && GPStatus.open < .background, "background ranks between open and working")
 try? FileManager.default.removeItem(at: tmp)
 
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")

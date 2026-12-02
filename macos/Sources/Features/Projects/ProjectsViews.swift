@@ -6,18 +6,31 @@ private let gpOrange = Color(red: 1.0, green: 0.62, blue: 0.04)
 
 private struct GPDot: View {
     let status: GPStatus
+    @State private var dim = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Circle()
             .fill(status == .working ? gpGreen : status == .needsYou ? gpOrange : status == .open ? Color.gray : Color.clear)
-            .overlay(Circle().stroke(Color.gray, lineWidth: status == .closed ? 1 : 0))
+            .overlay(Circle().strokeBorder(status == .background ? gpGreen : Color.gray,
+                                           lineWidth: status == .background ? 1.5 : status == .closed ? 1 : 0))
+            .opacity(status == .background && dim ? 0.35 : 1)
             .frame(width: 8, height: 8)
+            .onAppear { pulse() }
+            .onChange(of: status) { _ in pulse() }
             .accessibilityHidden(true)
+    }
+
+    /// The background ring pulses gently; everything else stays still.
+    private func pulse() {
+        guard status == .background, !reduceMotion else { dim = false; return }
+        withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { dim = true }
     }
 }
 
 private func statusWord(_ s: GPStatus) -> String {
     switch s {
     case .working: return "Working"
+    case .background: return "Working in background"
     case .needsYou: return "Needs you"
     case .open: return "Open"
     case .closed: return "Closed"

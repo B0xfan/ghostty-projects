@@ -40,6 +40,10 @@ final class GPProjectsModel: ObservableObject {
                 }
             }
         }
+        for folder in GPLogic.backgroundFolders() {
+            guard let p = project(for: folder) else { continue }
+            st[p.path] = max(st[p.path] ?? .closed, .background)
+        }
         if st != status { status = st }
         if keys != shortcut { shortcut = keys }
     }
