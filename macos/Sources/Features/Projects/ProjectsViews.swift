@@ -3,6 +3,7 @@ import SwiftUI
 
 private let gpGreen = Color(red: 0.19, green: 0.82, blue: 0.35)
 private let gpOrange = Color(red: 1.0, green: 0.62, blue: 0.04)
+private let gpBlue = Color(red: 0.04, green: 0.52, blue: 1.0)
 
 private struct GPDot: View {
     let status: GPStatus
@@ -10,7 +11,7 @@ private struct GPDot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Circle()
-            .fill(status == .working ? gpGreen : status == .needsYou ? gpOrange : status == .open ? Color.gray : Color.clear)
+            .fill(status == .working ? gpGreen : status == .needsYou ? gpOrange : status == .yourTurn ? gpBlue : status == .open ? Color.gray : Color.clear)
             .overlay(Circle().strokeBorder(status == .background ? gpGreen : Color.gray,
                                            lineWidth: status == .background ? 1.5 : status == .closed ? 1 : 0))
             .opacity(status == .background && dim ? 0.35 : 1)
@@ -32,6 +33,7 @@ private func statusWord(_ s: GPStatus) -> String {
     case .working: return "Working"
     case .background: return "Working in background"
     case .needsYou: return "Needs you"
+    case .yourTurn: return "Your turn"
     case .open: return "Open"
     case .closed: return "Closed"
     }
@@ -91,7 +93,7 @@ struct GPSidebar: View {
 
                 Divider()
                 HStack(spacing: 10) {
-                    legend(.working); legend(.needsYou); legend(.closed)
+                    legend(.working); legend(.yourTurn); legend(.needsYou); legend(.closed)
                 }
                 .padding(.horizontal, 12).padding(.top, 6)
                 Button("+ New project") { model.addProject() }

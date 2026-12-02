@@ -13,7 +13,7 @@ struct GPProject: Identifiable, Equatable, Codable {
 
 /// Ordered weakest to strongest, so `max` picks what a project with several tabs shows.
 enum GPStatus: Int, Comparable {
-    case closed, open, background, working, needsYou
+    case closed, open, yourTurn, background, working, needsYou
     static func < (a: GPStatus, b: GPStatus) -> Bool { a.rawValue < b.rawValue }
 }
 
@@ -63,11 +63,12 @@ enum GPLogic {
             .max { $0.path.count < $1.path.count }
     }
 
-    /// Status from a tab's title. John's tab hook puts "✅ " on a tab when Claude finishes
-    /// (waiting on him); Claude Code puts "✳ " when idle and a turning circle (◐◓◑◒) while it works.
+    /// Status from a tab's title. John's tab hook puts "✅ " on a tab when Claude finishes a reply
+    /// (your turn); a bell means a real ask, like a permission prompt. Claude Code puts "✳ " when idle and a turning circle (◐◓◑◒) while it works.
     /// shortcut: the circle set was read live from Claude Code 2.1.333; recheck if Working dots stop showing.
     static func status(title: String, bell: Bool) -> GPStatus {
-        if bell || title.hasPrefix("✅") { return .needsYou }
+        if bell { return .needsYou }
+        if title.hasPrefix("✅") { return .yourTurn }
         let chars = Array(title)
         if chars.count > 2, chars[1] == " ", let s = chars[0].unicodeScalars.first, (0x25D0...0x25D3).contains(s.value) {
             return .working

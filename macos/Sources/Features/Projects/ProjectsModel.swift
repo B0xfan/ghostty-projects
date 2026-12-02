@@ -42,9 +42,7 @@ final class GPProjectsModel: ObservableObject {
         }
         for folder in GPLogic.backgroundFolders() {
             guard let p = project(for: folder) else { continue }
-            // Beats "Needs you": a finished reply marks the tab ✅ even while its job still runs.
-            // shortcut: a second tab in the same project asking for you is hidden meanwhile; split by tab if that matters.
-            if st[p.path] != .working { st[p.path] = .background }
+            st[p.path] = max(st[p.path] ?? .closed, .background)   // beats the ✅ "Your turn" mark a finished reply leaves
         }
         if st != status { status = st }
         if keys != shortcut { shortcut = keys }
