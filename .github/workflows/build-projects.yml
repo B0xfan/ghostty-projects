@@ -40,7 +40,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Workbench" $P || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Workbench" $P
           mv Ghostty.app Workbench.app
           ditto -c -k --keepParent Workbench.app ../../../ghostty-projects.zip
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ghostty-projects-${{ github.sha }}
           path: ghostty-projects.zip
