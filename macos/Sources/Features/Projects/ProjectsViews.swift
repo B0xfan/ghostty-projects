@@ -217,6 +217,7 @@ private struct GPInfoContent: View {
     let status: GPStatus
     @State private var info = GPProjectInfo()
     @State private var allArtifacts = false
+    @State private var allChats = false
     @AppStorage("GPSchedulesFolded") private var schedulesFolded = false  // one choice for every window
     @Environment(\.controlActiveState) private var active
 
@@ -271,11 +272,21 @@ private struct GPInfoContent: View {
                         .font(.system(size: 12))
                 }
 
-                GPSectionHeader(title: "PAST CHATS") { EmptyView() }
+                GPSectionHeader(title: "PAST CHATS") {
+                    if info.chats.count > 8 {
+                        Button(allChats ? "Show fewer" : "See all") { allChats.toggle() }
+                    }
+                }
                 if info.chats.isEmpty { emptyText("No chats yet.") }
-                ForEach(info.chats) { c in
+                ForEach(allChats ? info.chats : Array(info.chats.prefix(8))) { c in
                     linkRow(c.name, shortDate(c.date), help: "Reopen this chat in a new tab") {
                         GPProjectsModel.shared.newTab(in: project.path, input: "claude --resume \(c.id)", ghostty: ghostty)
+                    }
+                }
+                if allChats && info.chats.count > 8 {
+                    // Only the last 40 are listed; Claude's own chooser reaches every older one.
+                    linkRow("Older chats…", "", help: "Pick from every saved chat in a new tab") {
+                        GPProjectsModel.shared.newTab(in: project.path, input: "claude --resume", ghostty: ghostty)
                     }
                 }
             }

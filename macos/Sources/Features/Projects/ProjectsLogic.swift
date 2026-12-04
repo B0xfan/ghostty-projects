@@ -170,7 +170,7 @@ enum GPLogic {
         info.notesCount = notes.lines.count
         info.notesFile = notes.file
         let files = chatFiles(in: chatDir)
-        info.chats = Array(files.prefix(200).lazy.compactMap { chat(from: $0.url, date: $0.date) }.prefix(8))
+        info.chats = Array(files.prefix(200).lazy.compactMap { chat(from: $0.url, date: $0.date) }.prefix(40))
         var seen = Set<String>()
         info.artifacts = files.prefix(30).flatMap { cachedArtifacts(in: $0.url, date: $0.date) }
             .sorted { $0.date > $1.date }
