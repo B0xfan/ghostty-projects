@@ -64,6 +64,21 @@ let info = GPLogic.loadInfo(path: "/p/A4", claudeDir: tmp.path, launchAgents: tm
 check(info.chats.map(\.name) == ["Make the week ahead widget"] && info.chats.first?.id == "sess-1", "chat name and id")
 check(info.artifacts.map(\.url) == ["https://claude.ai/code/artifact/abc-123"], "published page found, read skipped")
 check(info.artifacts.first?.name == "week ahead mockup", "page name from file")
+// The claude-artifacts server tools that replace Artifact in some chats; a republish has no title of its own.
+let mcpLines = [
+    #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"m1","name":"mcp__claude-artifacts__publish_files","input":{"title":"Manual pictures","files":[{"as":"index.html"}]}}]}}"#,
+    #"{"type":"user","timestamp":"2026-12-25T13:27:20.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"m1","content":[{"type":"text","text":"{\"slug\":\"a5\",\"title\":\"Manual pictures\",\"url\":\"https://claude.ai/artifact/MRv1\"}"}]}]}}"#,
+    #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"m2","name":"mcp__claude-artifacts__publish_files","input":{"slug":"a5","files":[{"as":"a.png"}]}}]}}"#,
+    #"{"type":"user","timestamp":"2026-12-25T13:34:54.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"m2","content":[{"type":"text","text":"{\"title\":\"Manual \\\"pictures\\\"\",\"url\":\"https://claude.ai/artifact/MRv1\"}When you tell the user..."}]}]}}"#,
+    #"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"m3","name":"mcp__claude-artifacts__read_artifact","input":{"slug":"zz"}}]}}"#,
+    #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"m3","content":"https://claude.ai/artifact/zz"}]}}"#,
+]
+let mcpDir = tmp.appendingPathComponent("projects/-p-B")
+try! FileManager.default.createDirectory(at: mcpDir, withIntermediateDirectories: true)
+try! mcpLines.joined(separator: "\n").write(to: mcpDir.appendingPathComponent("sess-2.jsonl"), atomically: true, encoding: .utf8)
+let mcpInfo = GPLogic.loadInfo(path: "/p/B", claudeDir: tmp.path, launchAgents: tmp.appendingPathComponent("none").path)
+check(mcpInfo.artifacts.map(\.url) == ["https://claude.ai/artifact/MRv1"], "claude-artifacts publish found once, read skipped")
+check(mcpInfo.artifacts.first?.name == "Manual \"pictures\"", "republish keeps the page title from the server's answer, quotes decoded")
 let mem = tmp.appendingPathComponent("MEMORY.md"), cmd = tmp.appendingPathComponent("CLAUDE.md")
 try! "- [Rule](r.md) — from memory".write(to: mem, atomically: true, encoding: .utf8)
 try! "- from claude md".write(to: cmd, atomically: true, encoding: .utf8)

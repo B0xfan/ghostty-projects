@@ -293,23 +293,30 @@ enum GPLogic {
 
     static let artifactURL = try! NSRegularExpression(pattern: #"https://claude\.ai/(?:code/)?artifact/[A-Za-z0-9_-]+"#)
 
-    /// Pages published with the Artifact tool in one saved chat.
+    /// Tools that make or change a page: the built-in Artifact tool, or the claude-artifacts server tools
+    /// that replace it in some chats (John, 2026-12-25: pages made with those never showed up).
+    static let artifactPublishTools: Set<String> = ["mcp__claude-artifacts__publish_files", "mcp__claude-artifacts__publish_version",
+                                                    "mcp__claude-artifacts__edit_version", "mcp__claude-artifacts__create_from_type"]
+    static let resultTitle = try! NSRegularExpression(pattern: #""title"\s*:\s*"((?:[^"\\]|\\.)*)""#)
+
+    /// Pages published with the Artifact tool (or its replacements) in one saved chat.
     static func artifacts(in url: URL) -> [GPArtifact] {
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return [] }
         var names: [String: String] = [:]   // tool_use id -> page name
         var found: [GPArtifact] = []
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let tool = Data("\"Artifact\"".utf8)
+        let tool = Data("\"Artifact\"".utf8), mcp = Data("\"mcp__claude-artifacts__".utf8)
         var waiting: [Data] = []   // "<tool_use id>" of publishes not yet answered; only those result lines are parsed
         lines(data) { line in
-            let isUse = line.range(of: tool) != nil
+            let isUse = line.range(of: tool) != nil || line.range(of: mcp) != nil
             guard isUse || waiting.contains(where: { line.range(of: $0) != nil }),
                   let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                   let msg = obj["message"] as? [String: Any],
                   let content = msg["content"] as? [[String: Any]] else { return }
             for item in content {
-                if item["type"] as? String == "tool_use", item["name"] as? String == "Artifact",
+                let toolName = item["name"] as? String ?? ""
+                if item["type"] as? String == "tool_use", toolName == "Artifact" || artifactPublishTools.contains(toolName),
                    let id = item["id"] as? String, let input = item["input"] as? [String: Any],
                    (input["action"] as? String ?? "publish") == "publish", input["asset"] as? Bool != true {
                     names[id] = artifactName(input)
@@ -319,7 +326,11 @@ enum GPLogic {
                           let m = artifactURL.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
                           let r = Range(m.range, in: text) {
                     let date = (obj["timestamp"] as? String).flatMap { iso.date(from: $0) } ?? .distantPast
-                    found.append(GPArtifact(name: name, url: String(text[r]), date: date))
+                    // A republish often omits the title; the server's answer carries the page's current one.
+                    let served = resultTitle.firstMatch(in: text, range: NSRange(text.startIndex..., in: text))
+                        .flatMap { Range($0.range(at: 1), in: text) }
+                        .flatMap { try? JSONSerialization.jsonObject(with: Data("\"\(text[$0])\"".utf8), options: .fragmentsAllowed) as? String }
+                    found.append(GPArtifact(name: served.flatMap { $0.isEmpty ? nil : $0 } ?? name, url: String(text[r]), date: date))
                     names[id] = nil
                     let key = Data("\"\(id)\"".utf8)
                     waiting.removeAll { $0 == key }
